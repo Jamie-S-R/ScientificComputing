@@ -1,4 +1,5 @@
-"""Finite-difference discretization of the 2D Poisson problem on the unit square.
+"""
+Finite-difference discretization of the 2D Poisson problem on the unit square.
 
     -Laplace(u) = f  in (0,1)^2,      u = b  on the boundary.
 
