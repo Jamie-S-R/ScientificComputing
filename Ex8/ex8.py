@@ -51,8 +51,9 @@ matplotlib.use("Agg")                                           # no window, onl
 import matplotlib.pyplot as plt
 
 ROOT = Path(__file__).resolve().parents[1]                      # project root (folder that contains Ex1, ..., Ex8)
-sys.path += [str(ROOT / "Ex1"), str(ROOT / "Ex7")]              # make ex1.py and ex7.py importable (every exercise has its own folder)
+sys.path += [str(ROOT / "Ex1"), str(ROOT / "Ex6"), str(ROOT / "Ex7")]  # make ex1.py, ex6.py and ex7.py importable (every exercise has its own folder)
 from ex1 import assemble
+from ex6 import ssor_preconditioner                            # same SSOR preconditioner as in Ex. 6 (SuperLU triangular solves), so the numbers match the Ex. 6 tables
 from ex7 import AdditiveSchwarz, pcg
 
 STYLE = ROOT / "latex.mplstyle"                                 # same plot style as the other exercises
@@ -64,33 +65,6 @@ ELL_LIST = [0, 1, 2, 4, 8]
 OMEGA = 1.5                                                     # SSOR relaxation parameter, same as in Ex. 3-6
 COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]# fixed order: series k always gets COLORS[k]
 MARKERS = ["o", "s", "^", "D", "v", "P"]                        # second encoding next to colour (b/w print)
-
-
-# SSOR preconditioner (for (d))
-
-def ssor_preconditioner(A, omega):
-    """
-    same SSOR preconditioner as in Ex. 6, needed here for the comparison in (d)
-    (if ex6.py already has one, import that instead so the numbers match the Ex. 6 tables)
-
-    A = D - E - F  ->  M_SSOR = 1/(omega(2-omega)) (D - omega E) D^-1 (D - omega F)
-    apply z = M_SSOR^-1 r:
-        1. forward solve   (D - omega E) y = r
-        2. scale           y <- D y
-        3. backward solve  (D - omega F) z = y
-        4. scale           z <- omega(2-omega) z
-    """
-    d = A.diagonal()                                            # diagonal entries of D
-    D = sp.diags(d, format="csr")
-    L = (D + omega * sp.tril(A, -1)).tocsr()                    # -E = strictly lower part of A -> D - omega E = D + omega*tril(A, -1)
-    U = (D + omega * sp.triu(A, 1)).tocsr()                     # -F = strictly upper part of A -> D - omega F = D + omega*triu(A, 1)
-    c = omega * (2 - omega)
-
-    def apply(r):
-        y = spla.spsolve_triangular(L, r, lower=True)           # forward sweep
-        return c * spla.spsolve_triangular(U, d * y, lower=False)# backward sweep + scaling
-
-    return apply
 
 
 # helpers
