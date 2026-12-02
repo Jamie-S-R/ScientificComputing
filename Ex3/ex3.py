@@ -170,15 +170,25 @@ if __name__ == "__main__":
     print(f"\nFit: iterations ~ n^{p:.2f},  CPU time ~ n^{q:.2f}")
 
     fig, ax = plt.subplots(1, 2, figsize=(10, 4))
+    # --- Iterations: reference O(n) ---
+    ref1 = iters[-1] * (n_arr / n_arr[-1]) ** 1
     ax[0].loglog(n_arr, iters, "o-", label="measured")
     ax[0].loglog(n_arr, iters[0] * (n_arr / n_arr[0]) ** p, "--", label=rf"fit $n^{{{p:.2f}}}$")
+    ax[0].loglog(n_arr, ref1, "k:", linewidth=1.2, label=r"$\mathcal{O}(n)$")
     ax[0].set_xlabel("n"); ax[0].set_ylabel("iterations")
     ax[0].set_title("Iterations to reach tolerance")
+    ax[0].legend()
+    ax[0].grid(alpha=0.3, which="both")
 
+    # --- CPU time: reference O(n^2) ---
+    ref2 = cpu[-1] * (n_arr / n_arr[-1]) ** 2
     ax[1].loglog(n_arr, cpu, "o-", label="measured")
     ax[1].loglog(n_arr, cpu[0] * (n_arr / n_arr[0]) ** q, "--", label=rf"fit $n^{{{q:.2f}}}$")
+    ax[1].loglog(n_arr, ref2, "k:", linewidth=1.2, label=r"$\mathcal{O}(n^2)$")
     ax[1].set_xlabel("n"); ax[1].set_ylabel("CPU time [s]")
     ax[1].set_title("CPU time")
+    ax[1].legend()
+    ax[1].grid(alpha=0.3, which="both")
 
     for a in ax:
         a.grid(True, which="both", alpha=0.4)
