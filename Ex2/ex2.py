@@ -1,4 +1,5 @@
-"""Implementation question 2: discretization error of the direct solve.
+"""
+Implementation question 2: discretization error of the direct solve.
 
 Solves A^h u^h = f^h with a sparse direct solver for h = 2^-q and plots
 ||u^h - u^h_ex||_inf against h.  Usage:  python Ex2/ex2.py
@@ -6,7 +7,6 @@ Solves A^h u^h = f^h with a sparse direct solver for h = 2^-q and plots
 import os
 import sys
 import time
-
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.sparse.linalg import spsolve
