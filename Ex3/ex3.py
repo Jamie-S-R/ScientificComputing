@@ -4,7 +4,7 @@ import sys
 import time
 import numpy as np
 import scipy.sparse as sp
-from scipy.sparse.linalg import spsolve_triangular
+from scipy.sparse.linalg import splu
 import matplotlib.pyplot as plt
 
 FIG_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -36,8 +36,12 @@ def ssor(A, f, u0, omega=1.5, tol=1e-10, maxit=20000):
     A = A.tocsr() 
     d = A.diagonal()
     D = sp.diags(d)
-    lower = (D + omega * sp.tril(A, k=-1)).tocsr()  # D + omega*L (forward sweep)
-    upper = (D + omega * sp.triu(A, k=1)).tocsr()  # D + omega*U (backward sweep)
+    lower = (D + omega * sp.tril(A, k=-1)).tocsc()  # D + omega*L (forward sweep)
+    upper = (D + omega * sp.triu(A, k=1)).tocsc()  # D + omega*U (backward sweep)
+
+    lu_lower = splu(lower, permc_spec="NATURAL", diag_pivot_thresh=0.0)
+    lu_upper = splu(upper, permc_spec="NATURAL", diag_pivot_thresh=0.0)
+
     scale = omega * (2 - omega)  # SSOR scaling factor
 
     u = u0.copy() 
@@ -45,8 +49,8 @@ def ssor(A, f, u0, omega=1.5, tol=1e-10, maxit=20000):
     res = [np.linalg.norm(f - A @ u) / nf]  # initial relative residual
     for k in range(maxit):
         r = f - A @ u  # current residual
-        y = spsolve_triangular(lower, r, lower=True)  # forward sweep: solve (D + omega L) y = r
-        u = u + scale * spsolve_triangular(upper, d * y, lower=False)  # backward sweep: solve (D + omega U) z = D y, then update u
+        y = lu_lower.solve(r)  # forward sweep: solve (D + omega L) y = r
+        u = u + scale * lu_upper.solve(d * y)  # backward sweep solve (D + omega U) z = D y, then update u
         res.append(np.linalg.norm(f - A @ u) / nf)  # relative residual after this iteration
         if res[-1] < tol:  # stopping criterion
             break
@@ -63,12 +67,12 @@ if __name__ == "__main__":
     for N in Ns:
         n = (N + 1) ** 2
         A, rhs, (X, Y, on_bnd) = assemble(N)
-        u0 = np.where(on_bnd, rhs, 0.0)  # correct boundary values, zero in the interior
+        u0 = np.zeros(n)  # zero initial guess everywhere
 
         # CPU time of the solve only (assembly is not timed)
-        t0 = time.process_time()
+        t0 = time.perf_counter()
         u, res = ssor(A, rhs, u0, omega, maxit=60000)
-        cpu = time.process_time() - t0
+        cpu = time.perf_counter() - t0
 
         for k, rk in enumerate(res):      # one row per iteration
             rows.append([N, n, k, rk, cpu])

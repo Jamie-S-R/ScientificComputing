@@ -39,7 +39,7 @@ if __name__ == "__main__":
     ax[0].set_title("Iterations to reach tolerance")
 
     # --- CPU time: reference O(n^2) ---
-    ref2 = cpu[-1] * (n_arr / n_arr[-1]) ** 2
+    ref2 = cpu[-1] * (n_arr / n_arr[-1]) ** (2)
     ax[1].loglog(n_arr, cpu, "o-", label="measured")
     ax[1].loglog(n_arr, ref2, "k:", linewidth=1.2, label=r"$\mathcal{O}(n^2)$")
     ax[1].set_xlabel("n")
