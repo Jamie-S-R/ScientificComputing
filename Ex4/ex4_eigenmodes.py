@@ -1,15 +1,15 @@
 """Implementation question 4: asymptotic convergence of SSOR explained by eigenmodes.
 
-Reuses the SSOR results of Ex3 (run Ex3/ex3.py first):
-  - residual histories ||r^k||/||f^h|| from Ex3/ex3_results.csv (omega = 1.5, u^{h,0} = 0),
-    from which the reduction factors of the final five iterations are tabulated and
-    rho is estimated by the ratio in the last iteration;
+Reuses the results of Ex3 and Ex4/ex4.py (run Ex3/ex3.py and Ex4/ex4.py first):
+  - reduction factors of the final five iterations and rho (ratio in the last
+    iteration) from Ex4/ex4_results.csv, written by ex4.py;
+  - number of iterations K from Ex3/ex3_results.csv;
   - the SSOR routine of Ex3/ex3.py, to obtain the final error e^K on one grid.
 On top of that it computes rho(B_SSOR) = 1 - lambda_min(M_SSOR^{-1} A^h) independently
 from the smallest eigenvalue of A^h v = lambda M_SSOR v, and compares the shape of the
 final error with the corresponding (slowest) eigenmode.
 
-Usage:  python Ex3/ex3.py; python Ex4/ex4_eigenmodes.py
+Usage:  python Ex3/ex3.py; python Ex4/ex4.py; python Ex4/ex4_eigenmodes.py
         -> Ex4/ssor_rho.pdf, Ex4/ssor_modes.pdf, table printed in LaTeX format
 
 Implemented by us: the analysis.  Library routines: assembly (Ex1), SSOR (Ex3),
@@ -32,6 +32,7 @@ from ex3 import ssor  # noqa: E402
 plt.style.use(os.path.join(HERE, "..", "latex.mplstyle"))  # Computer Modern fonts
 
 EX3_CSV = os.path.join(HERE, "..", "Ex3", "ex3_results.csv")
+EX4_CSV = os.path.join(HERE, "ex4_results.csv")
 OMEGA = 1.5
 N_MODE = 32                  # grid used to visualise error and slowest eigenmode
 
@@ -51,13 +52,15 @@ def slowest_mode(A, omega=OMEGA):
 
 
 def main():
-    hist_all = np.genfromtxt(EX3_CSV, delimiter=",", names=True)
+    hist_all = np.genfromtxt(EX3_CSV, delimiter=",", names=True)   # from Ex3
+    fac = np.genfromtxt(EX4_CSV, delimiter=",", names=True)        # from ex4.py
+    ratio_cols = ["ratio_Km4", "ratio_Km3", "ratio_Km2", "ratio_Km1", "ratio_K"]
     rows = []
-    for N in np.unique(hist_all["N"]).astype(int):
-        hist = hist_all[hist_all["N"] == N]["rel_residual"]      # from Ex3
-        K = len(hist) - 1
-        ratios = hist[-5:] / hist[-6:-1]            # ||r^k|| / ||r^{k-1}||, last five
-        rho = ratios[-1]                            # ratio in the last iteration
+    for rec in fac:
+        N = int(rec["N"])
+        K = int(hist_all[hist_all["N"] == N]["k"].max())
+        ratios = np.array([rec[c] for c in ratio_cols])   # ||r^k|| / ||r^{k-1}||, last five
+        rho = rec["rho_last"]                              # ratio in the last iteration
         A, f, _ = assemble(N)
         lam_min, v = slowest_mode(A)
         rows.append(dict(N=N, h=1.0 / N, K=K, ratios=ratios, rho=rho, rho_eig=1 - lam_min))
