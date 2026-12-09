@@ -158,14 +158,15 @@ def main():
     plt.close(fig)
     print(f"Figure saved to {os.path.normpath(out)}")
 
-    fig, ax = plt.subplots(figsize=(4.0, 2.6))
+    fig, ax = plt.subplots(figsize=(4.0, 1.3))  # half height
     ax.semilogx(Ns, K_cg / K_pcg, "o-", color="C2")
     for N, ratio in zip(Ns, K_cg / K_pcg):
         ax.annotate(f"{ratio:.1f}", (N, ratio), textcoords="offset points",
-                    xytext=(0, -16), ha="center", fontsize=10)
+                    xytext=(0, -13), ha="center", fontsize=9)
     ax.set_xticks(Ns, [str(N) for N in Ns])
     ax.minorticks_off()
-    ax.set_ylim(0, 1.15 * (K_cg / K_pcg).max())
+    ax.set_ylim(2, 6.5)
+    ax.set_yticks([2, 4, 6])
     ax.set_xlabel(r"$N=1/h$")
     ax.set_ylabel(r"$\dfrac{K_{\mathrm{CG}}}{K_{\mathrm{PCG}}}$", rotation=0, ha="right", va="center")
     out = os.path.join(FIG_DIR, "iteration_ratio.pdf")
