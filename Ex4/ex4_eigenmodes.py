@@ -1,58 +1,39 @@
 """Implementation question 4: asymptotic convergence of SSOR explained by eigenmodes.
 
-For each grid, runs SSOR (omega = 1.5, u^{h,0} = 0) until ||r^k||/||f^h|| <= 1e-10,
-tabulates the residual reduction factors of the final five iterations, and compares
-the measured rho with the spectral radius of B_SSOR = I - M_SSOR^{-1} A^h, computed
-from the smallest eigenvalue of the generalized problem A^h v = lambda M_SSOR v:
-    rho(B_SSOR) = 1 - lambda_min(M_SSOR^{-1} A^h).
-It also compares the shape of the final error with the slowest eigenmode.
+Reuses the SSOR results of Ex3 (run Ex3/ex3.py first):
+  - residual histories ||r^k||/||f^h|| from Ex3/ex3_results.csv (omega = 1.5, u^{h,0} = 0),
+    from which the reduction factors of the final five iterations are tabulated and
+    rho is estimated by the ratio in the last iteration;
+  - the SSOR routine of Ex3/ex3.py, to obtain the final error e^K on one grid.
+On top of that it computes rho(B_SSOR) = 1 - lambda_min(M_SSOR^{-1} A^h) independently
+from the smallest eigenvalue of A^h v = lambda M_SSOR v, and compares the shape of the
+final error with the corresponding (slowest) eigenmode.
 
-Usage:  python Ex4/ex4_eigenmodes.py
+Usage:  python Ex3/ex3.py; python Ex4/ex4_eigenmodes.py
         -> Ex4/ssor_rho.pdf, Ex4/ssor_modes.pdf, table printed in LaTeX format
 
-Implemented by us: SSOR iteration (u <- u + M_SSOR^{-1} r, see Q3), the analysis.
-Library routines: assembly (Ex1), SSOR preconditioner application (Ex6, SuperLU
-triangular solves), direct solve (spsolve), eigenvalues (scipy.sparse.linalg.eigsh).
+Implemented by us: the analysis.  Library routines: assembly (Ex1), SSOR (Ex3),
+direct solve (spsolve), eigenvalues (scipy.sparse.linalg.eigsh).
 """
 import os
+import sys
 
-for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
-    os.environ.setdefault(_var, "1")  # same setting as Ex6 (before importing numpy)
-
-import sys  # noqa: E402
-
-import numpy as np  # noqa: E402
-import scipy.sparse as sp  # noqa: E402
-import matplotlib.pyplot as plt  # noqa: E402
-from scipy.sparse.linalg import spsolve, eigsh  # noqa: E402
+import numpy as np
+import scipy.sparse as sp
+import matplotlib.pyplot as plt
+from scipy.sparse.linalg import spsolve, eigsh
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "Ex1"))
-sys.path.insert(0, os.path.join(HERE, "..", "Ex6"))
+sys.path.insert(0, os.path.join(HERE, "..", "Ex3"))
 from ex1 import assemble  # noqa: E402
-from ex6 import ssor_preconditioner  # noqa: E402
+from ex3 import ssor  # noqa: E402
 
 plt.style.use(os.path.join(HERE, "..", "latex.mplstyle"))  # Computer Modern fonts
 
-NS = [16, 32, 64, 128, 256]  # same grids as I3, I5 and I6
+EX3_CSV = os.path.join(HERE, "..", "Ex3", "ex3_results.csv")
 OMEGA = 1.5
-TOL = 1e-10
 N_MODE = 32                  # grid used to visualise error and slowest eigenmode
-
-
-def ssor_solve(A, f, apply_prec, tol=TOL, maxit=100_000):
-    """SSOR as a stationary method: u^{k+1} = u^k + M_SSOR^{-1} r^k, u^0 = 0 (Q3)."""
-    u = np.zeros_like(f)
-    r = f.copy()
-    norm_f = np.linalg.norm(f)
-    hist = [1.0]
-    for _ in range(maxit):
-        u += apply_prec(r)
-        r = f - A @ u
-        hist.append(np.linalg.norm(r) / norm_f)
-        if hist[-1] <= tol:
-            break
-    return u, np.array(hist)
 
 
 def m_ssor(A, omega=OMEGA):
@@ -70,29 +51,28 @@ def slowest_mode(A, omega=OMEGA):
 
 
 def main():
+    hist_all = np.genfromtxt(EX3_CSV, delimiter=",", names=True)
     rows = []
-    for N in NS:
-        A, f, _ = assemble(N)
-        u_h = spsolve(A.tocsc(), f)                 # discrete solution, for the error
-        u, hist = ssor_solve(A, f, ssor_preconditioner(A, OMEGA))
+    for N in np.unique(hist_all["N"]).astype(int):
+        hist = hist_all[hist_all["N"] == N]["rel_residual"]      # from Ex3
         K = len(hist) - 1
         ratios = hist[-5:] / hist[-6:-1]            # ||r^k|| / ||r^{k-1}||, last five
-        rho = ratios.mean()
+        rho = ratios[-1]                            # ratio in the last iteration
+        A, f, _ = assemble(N)
         lam_min, v = slowest_mode(A)
         rows.append(dict(N=N, h=1.0 / N, K=K, ratios=ratios, rho=rho, rho_eig=1 - lam_min))
         if N == N_MODE:
+            u_h = spsolve(A.tocsc(), f)             # discrete solution, for the error
+            u, _ = ssor(A, f, np.zeros_like(f), OMEGA, maxit=60000)   # Ex3 routine
             e = (u_h - u).reshape(N + 1, N + 1)     # error after K iterations
             mode = v.reshape(N + 1, N + 1)
-        print(f"N={N:4d}  K={K:6d}  rho={rho:.6f}  1-lambda_min={1 - lam_min:.6f}  "
-              f"(1-rho)/h^2={(1 - rho) * N**2:.1f}  K_pred={np.log(1 / TOL) / (1 - rho):.0f}")
+        print(f"N={N:4d}  K={K:6d}  rho={rho:.6f}  1-lambda_min={1 - lam_min:.6f}")
 
     # ---------- LaTeX table ----------
-    print("\n% N & h & ratios (last five) & rho & 1-lambda_min & (1-rho)/h^2 & K & K_pred")
+    print("\n% N & ratios (last five, the last one = rho) & 1-lambda_min & K")
     for r in rows:
-        print(f"{r['N']} & $2^{{-{int(np.log2(r['N']))}}}$ & "
-              + " & ".join(f"{q:.6f}" for q in r["ratios"])
-              + f" & {r['rho']:.6f} & {r['rho_eig']:.6f} & {(1 - r['rho']) / r['h']**2:.1f}"
-              + f" & {r['K']} & {np.log(1 / TOL) / (1 - r['rho']):.0f} \\\\")
+        print(f"{r['N']} & " + " & ".join(f"{q:.6f}" for q in r["ratios"])
+              + f" & {r['rho_eig']:.6f} & {r['K']} \\\\")
 
     # ---------- Figure 1: 1 - rho versus h ----------
     h = np.array([r["h"] for r in rows])
