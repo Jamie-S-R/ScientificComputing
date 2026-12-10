@@ -52,3 +52,16 @@ if __name__ == "__main__":
     fig.tight_layout()
     fig.savefig(os.path.join(FIG_DIR, "q5_cost.pdf"), bbox_inches="tight")
     plt.close(fig)
+    # --- Time per iteration and unknown, T/(K n): constant if one iteration costs O(n) (Q4) ---
+    t_per = 1e9 * cpu / (iters * n_arr)                       # [ns]
+    fig, ax = plt.subplots(figsize=(4.0, 2.7))
+    ax.semilogx(n_arr, t_per, "s-", color="C1", label="SSOR")
+    ax.axhline(t_per[2:].mean(), color="k", ls="--", lw=1, label=r"constant: $\mathcal{O}(n)$ per iteration")
+    ax.set_ylim(0, 1.1 * t_per.max())
+    ax.set_xlabel(r"$n$", fontsize=16)
+    ax.set_ylabel(r"$T/(Kn)$ [ns]", fontsize=14)
+    ax.tick_params(labelsize=13)
+    ax.grid(True, which="both", alpha=0.3)
+    ax.legend(fontsize=11)
+    fig.savefig(os.path.join(FIG_DIR, "q5_time_per_iteration.pdf"))
+    plt.close(fig)

@@ -2,18 +2,20 @@
   - the exact solution u_ex = sin(xy), with its boundary trace b in red,
   - the source term f = (x^2 + y^2) sin(xy).
 
-Usage:  python Ex1/plot_exact_solution.py
-        ->  Ex1/exact_solution.pdf, Ex1/source_term.pdf
+Usage:  python Q1_Pen_and_paper_plot/plot_exact_solution.py
+        ->  Q1_Pen_and_paper_plot/exact_solution.pdf, Q1_Pen_and_paper_plot/source_term.pdf
 """
 import os
+import sys
 
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.colors import LightSource
 
-from ex1 import u_exact, f_source, b_boundary
-
 FIG_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(FIG_DIR, "..", "Ex1"))
+from ex1 import u_exact, f_source, b_boundary  # noqa: E402
+
 plt.style.use(os.path.join(FIG_DIR, "..", "latex.mplstyle"))  # Computer Modern fonts
 
 
@@ -48,8 +50,9 @@ def surface_plot(func, zlabel, zmax, fname, cmap=plt.cm.Blues, boundary=None):
         bx = np.concatenate([t, one, t[::-1], zero])
         by = np.concatenate([zero, t, one, t[::-1]])
         ax.plot(bx, by, boundary(bx, by), color="tab:red", lw=1.8, zorder=10)
-        ax.text(1.12, 0.4, boundary(1.0, 0.4), r"$b$", color="tab:red",
-                ha="left", va="center", zorder=11)
+        # label above the back edge y = 1, where the background is white
+        ax.text(0.5, 1.0, boundary(0.5, 1.0) + 0.12, r"$b$", color="tab:red",
+                ha="center", va="bottom", zorder=11)
 
     # Vertical axis at the corner (x, y) = (1, 1)
     ax.plot([1, 1], [1, 1], [0, zmax], color="k", lw=0.8)

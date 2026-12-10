@@ -1,5 +1,11 @@
 import csv
 import os
+
+# Single-threaded BLAS (as in Ex6): multithreaded dot products/norms on mid-size
+# vectors make the timings slower and erratic. Must be set before importing numpy.
+for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_var, "1")
+
 import sys
 import time
 import numpy as np
@@ -46,12 +52,13 @@ def ssor(A, f, u0, omega=1.5, tol=1e-10, maxit=20000):
 
     u = u0.copy() 
     nf = np.linalg.norm(f)  # ||f||_2, used to normalize the residual
-    res = [np.linalg.norm(f - A @ u) / nf]  # initial relative residual
+    r = f - A @ u  # initial residual
+    res = [np.linalg.norm(r) / nf]  # initial relative residual
     for k in range(maxit):
-        r = f - A @ u  # current residual
         y = lu_lower.solve(r)  # forward sweep: solve (D + omega L) y = r
         u = u + scale * lu_upper.solve(d * y)  # backward sweep solve (D + omega U) z = D y, then update u
-        res.append(np.linalg.norm(f - A @ u) / nf)  # relative residual after this iteration
+        r = f - A @ u  # residual of the new iterate, reused in the next iteration
+        res.append(np.linalg.norm(r) / nf)  # relative residual after this iteration
         if res[-1] < tol:  # stopping criterion
             break
     return u, np.array(res)
