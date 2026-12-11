@@ -22,22 +22,25 @@ Discuss the following questions:
 """
 General setup:
 fixed fine mesh N = 512 (h = 2^-9, n = 513^2 = 263169), same exact solution sin(xy) as before
-p in {2, 4, 8, 16, 32}: all divisors of N -> strips align with the grid (p = 1 is just a direct solve)
+p in {2, 4, 8, 16, 32}: each p divides N -> strips align with the grid (p = 1 would just be a direct solve)
 ell in {0, 1, 2, 4, 8}: m = N/p >= 16 columns per strip, so ell <= m/2 everywhere
     -> overlap never reaches past the neighbouring strip, every combination is meaningful
 
-timing: time.perf_counter for every method (same routine as in Ex. 5, 6)
+timing: time.perf_counter for every method (same routine as in Ex. 3, 6 and 7; Ex. 5 reuses the Ex. 3 times)
     setup time = index sets + A_i + splu factorizations (measured inside AdditiveSchwarz, Ex. 7)
     PCG time   = only the iterations until (3) holds, setup excluded
-    every time = minimum over REPS runs -> less noise from the OS / other processes
+    every time = minimum over --reps runs (default 3) -> less noise from the OS / other processes
 
 Run (from the project root): python3 Ex8/ex8.py              (N = 512, ~10 min)
                              python3 Ex8/ex8.py --N 256      (quick check, ~1 min)
-Needs: numpy, scipy, matplotlib; Ex1/ex1.py (assembly), Ex7/ex7.py (AS + PCG), latex.mplstyle in the project root
-Output (in Ex8/): ex8_table.csv, ex8_table.tex, ex8_overlap.pdf, ex8d_comparison.csv, ex8d_comparison.pdf
+Needs: numpy, scipy, matplotlib; Ex1/ex1.py (assembly), Ex6/ex6.py (SSOR preconditioner), Ex7/ex7.py (AS + PCG), latex.mplstyle in the project root
+Output (in Ex8/): ex8_table.csv, ex8_table.tex, ex8d_comparison.csv, ex8d_histories.npz,
+        as_iterations_overlap.pdf, as_iterations_p.pdf, as_total_time.pdf, as_convergence.pdf (report figures)
+Redraw only the figures from the saved table (about 15 s): python3 Ex8/ex8.py --plots-only
 """
 
 import argparse
+import csv
 import os
 import sys
 import time
@@ -53,7 +56,7 @@ import matplotlib.pyplot as plt
 ROOT = Path(__file__).resolve().parents[1]                      # project root (folder that contains Ex1, ..., Ex8)
 sys.path += [str(ROOT / "Ex1"), str(ROOT / "Ex6"), str(ROOT / "Ex7")]  # make ex1.py, ex6.py and ex7.py importable (every exercise has its own folder)
 from ex1 import assemble
-from ex6 import ssor_preconditioner                            # same SSOR preconditioner as in Ex. 6 (SuperLU triangular solves), so the numbers match the Ex. 6 tables
+from ex6 import ssor_preconditioner                            # same SSOR preconditioner code as in Ex. 6 (SuperLU triangular solves), so SSOR-PCG here is exactly the method of Ex. 6
 from ex7 import AdditiveSchwarz, pcg
 
 STYLE = ROOT / "latex.mplstyle"                                 # same plot style as the other exercises
@@ -63,8 +66,6 @@ if STYLE.exists():
 P_LIST = [2, 4, 8, 16, 32]
 ELL_LIST = [0, 1, 2, 4, 8]
 OMEGA = 1.5                                                     # SSOR relaxation parameter, same as in Ex. 3-6
-COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]# fixed order: series k always gets COLORS[k]
-MARKERS = ["o", "s", "^", "D", "v", "P"]                        # second encoding next to colour (b/w print)
 
 
 # helpers
@@ -136,44 +137,86 @@ def save_table(rows, N):
 
 def plot_sweep(rows, N):
     """
-    2x2 figure:
-        top left:     iterations vs ell, one line per p      -> (a)
-        top right:    iterations vs p, one line per ell      -> (b)
-        bottom left:  setup time vs ell, one line per p       -> (c) cost side
-        bottom right: PCG time vs ell, one line per p         -> (c) convergence side
+    three single plots in the style of Ex. 6 (latex.mplstyle, default colours, 4.0 x 2.6 in, no titles):
+        as_iterations_overlap.pdf   iterations vs ell, one line per p             -> (a)
+        as_iterations_p.pdf         iterations vs p (log-log), one line per ell     -> (b), with O(sqrt p) reference
+        as_total_time.pdf           setup + PCG time vs ell, one line per p         -> (c)
     """
-    fig, ax = plt.subplots(2, 2, figsize=(10, 7.5))
+    marks = ["o-", "s-", "^-", "D-", "v-"]                      # second encoding next to colour (b/w print)
+
+    fig, ax = plt.subplots(figsize=(4.0, 2.6))
     for k, p in enumerate(P_LIST):
         sel = [r for r in rows if r["p"] == p]
-        ells = [r["ell"] for r in sel]
-        style = dict(color=COLORS[k], marker=MARKERS[k], lw=2, ms=6, label=rf"$p = {p}$")
-        ax[0, 0].plot(ells, [r["it"] for r in sel], **style)
-        ax[1, 0].plot(ells, [r["t_setup"] for r in sel], **style)
-        ax[1, 1].plot(ells, [r["t_pcg"] for r in sel], **style)
+        ax.plot([r["ell"] for r in sel], [r["it"] for r in sel], marks[k], ms=4, label=rf"$p={p}$")
+    ax.set_xticks(ELL_LIST)
+    ax.set_xlabel(r"overlap $\ell$")
+    ax.set_ylabel(r"$K$", rotation=0, ha="right", va="center")
+    ax.legend(fontsize=10)
+    fig.savefig("as_iterations_overlap.pdf")
+    plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(4.0, 2.6))
+    ps = np.array(P_LIST, dtype=float)
     for k, ell in enumerate(ELL_LIST):
         sel = [r for r in rows if r["ell"] == ell]
-        ax[0, 1].plot([r["p"] for r in sel], [r["it"] for r in sel], color=COLORS[k], marker=MARKERS[k],
-                      lw=2, ms=6, label=rf"$\ell = {ell}$")
+        ax.loglog([r["p"] for r in sel], [r["it"] for r in sel], marks[k], ms=4, label=rf"$\ell={ell}$")
+    K_ref = [r["it"] for r in rows if r["ell"] == ELL_LIST[-1] and r["p"] == P_LIST[-1]][0]
+    ax.loglog(ps, K_ref * np.sqrt(ps / ps[-1]), "k--", lw=1, label=r"$\mathcal{O}(\sqrt{p})$")
+    ax.set_xticks(P_LIST, [str(p) for p in P_LIST])
+    yt = [20, 50, 100, 200, 500]
+    ax.set_yticks(yt, [str(t) for t in yt])
+    ax.minorticks_off()
+    ax.set_xlabel(r"number of subdomains $p$")
+    ax.set_ylabel(r"$K$", rotation=0, ha="right", va="center")
+    ax.set_ylim(20, 600)                                        # room for the legend above the lines
+    ax.legend(fontsize=10, ncol=2, loc="upper left", columnspacing=1.0, handlelength=1.6)
+    fig.savefig("as_iterations_p.pdf")
+    plt.close(fig)
 
-    ax[0, 0].set(xlabel=r"overlap $\ell$ ($\delta = \ell h$)", ylabel="PCG iterations", title="(a) iterations vs overlap")
-    ax[0, 1].set(xlabel=r"number of subdomains $p$", ylabel="PCG iterations", title=r"(b) iterations vs $p$",
-                 xscale="log", yscale="log")
-    ax[0, 1].minorticks_off()                                   # log axes: only clean major ticks, no 3x10^0 clutter
-    ax[0, 1].set_xticks(P_LIST, [str(p) for p in P_LIST])
-    its = [r["it"] for r in rows]
-    yt = [t for t in [10, 20, 50, 100, 200, 500, 1000] if min(its) / 2 <= t <= 2 * max(its)]
-    ax[0, 1].set_yticks(yt, [str(t) for t in yt])
-    ax[1, 0].set(xlabel=r"overlap $\ell$ ($\delta = \ell h$)", ylabel="setup time [s]", title="(c) setup time")
-    ax[1, 1].set(xlabel=r"overlap $\ell$ ($\delta = \ell h$)", ylabel="PCG time [s]", title="(c) PCG time (setup excluded)")
-    for a in ax.flat:
-        if a is not ax[0, 1]:
-            a.set_xticks(ELL_LIST)
-        a.grid(True, color="0.9", lw=0.8)                       # light grid, data stays in front
-        a.spines[["top", "right"]].set_visible(False)
-        a.legend(frameon=False, fontsize=8)
-    fig.suptitle(rf"Additive Schwarz PCG, $N = {N}$ ($h = 1/{N}$, $n = {(N + 1) ** 2}$)")
-    fig.tight_layout()
-    fig.savefig("ex8_overlap.pdf")                              # pdf like the plots in Ex6
+    fig, ax = plt.subplots(figsize=(4.0, 2.6))
+    for k, p in enumerate(P_LIST):
+        sel = [r for r in rows if r["p"] == p]
+        ax.plot([r["ell"] for r in sel], [r["t_setup"] + r["t_pcg"] for r in sel], marks[k], ms=4, label=rf"$p={p}$")
+    ax.set_xticks(ELL_LIST)
+    ax.set_xlabel(r"overlap $\ell$")
+    ax.set_ylabel("time [s]")
+    ax.legend(fontsize=10)
+    fig.savefig("as_total_time.pdf")
+    plt.close(fig)
+
+
+def load_table():
+    """
+    reads ex8_table.csv back (for --plots-only: redraw the figures without redoing the 10 min sweep)
+    """
+    rows = []
+    with open("ex8_table.csv") as fh:
+        next(fh)
+        for line in fh:
+            _, p, ell, delta, n_loc, it, ts, tp, tt, _ = line.strip().split(",")
+            rows.append(dict(p=int(p), ell=int(ell), delta=float(delta), n_loc=int(n_loc), it=int(it),
+                             t_setup=float(ts), t_pcg=float(tp), t_total=float(tt)))
+    return rows
+
+
+def plot_convergence(res, N):
+    """
+    (d) relative residual (3) vs k for all methods, same style as cg_convergence.pdf in Ex. 6
+    4.0 x 2.6 in like the other Ex. 8 panels, so it fits next to the comparison table in the report
+    legend: AS-PCG (p, ell), the iteration counts are in the table
+    """
+    k_max = max(len(r["hist"]) - 1 for r in res)
+    fig, ax = plt.subplots(figsize=(4.0, 2.6))
+    for r in res:
+        (line,) = ax.semilogy(r["hist"], label=r["label"])
+        ax.plot(len(r["hist"]) - 1, r["hist"][-1], "o", color=line.get_color())  # converged iterate
+    ax.axhline(1e-10, color="k", ls=":", lw=1)                  # tolerance of (3)
+    ax.set_xlim(-0.02 * k_max, 1.02 * k_max)
+    ax.set_ylim(1e-10 / 5, 2.0)
+    ax.set_xlabel(r"$k$")
+    ax.set_ylabel(r"$\dfrac{\|\mathbf{r}^k\|_2}{\|\mathbf{f}^h\|_2}$", rotation=0, ha="right", va="center")
+    ax.legend(fontsize=10, loc="lower left", bbox_to_anchor=(0.2, 0.07))  # empty region below the CG curve, above the tolerance line
+    fig.savefig("as_convergence.pdf")
     plt.close(fig)
 
 
@@ -183,16 +226,17 @@ def compare(A, f, N, rows, reps):
     """
     general idea: same system, same stopping test (3), same timer, only the preconditioner changes
     AS configurations: the fastest one from the sweep (setup + PCG) and p = 8, ell = 4 as a middle case
-    setup = preconditioner construction (SSOR: L, U, D; AS: index sets, A_i, splu), CG has none
+    setup = preconditioner construction (SSOR: L = D - omega E and its SuperLU object, the backward sweep reuses L^T;
+    AS: index sets, A_i, splu), CG has none
     """
     res = []
 
     t, (u, it, hist) = best_of(lambda: pcg(A, f), reps)         # plain CG, M = None
     res.append(dict(name="CG", label="CG", it=it, t_setup=0.0, t_pcg=t, hist=hist))
 
-    t_setup, M = best_of(lambda: ssor_preconditioner(A, OMEGA), reps)# SSOR setup: build L, U, D once
+    t_setup, M = best_of(lambda: ssor_preconditioner(A, OMEGA), reps)# SSOR setup: L = D - omega E and its SuperLU object, built once
     t, (u, it, hist) = best_of(lambda: pcg(A, f, M), reps)
-    res.append(dict(name=f"SSOR-PCG (omega = {OMEGA})", label=rf"SSOR-PCG ($\omega = {OMEGA}$)",
+    res.append(dict(name=f"SSOR-PCG (omega = {OMEGA})", label="SSOR-PCG",
                     it=it, t_setup=t_setup, t_pcg=t, hist=hist))
 
     best = min(rows, key=lambda r: r["t_total"])                # fastest AS configuration of the sweep
@@ -201,14 +245,15 @@ def compare(A, f, N, rows, reps):
         cases.append((8, 4))
     for p, ell in cases:
         r = run_as(A, f, N, p, ell, reps)
-        res.append(dict(name=f"AS-PCG (p = {p}, ell = {ell})", label=rf"AS-PCG ($p = {p}$, $\ell = {ell}$)",
+        res.append(dict(name=f"AS-PCG (p = {p}, ell = {ell})", label=rf"AS-PCG $({p},{ell})$",
                         it=r["it"], t_setup=r["t_setup"], t_pcg=r["t_pcg"], hist=r["hist"]))
 
-    with open("ex8d_comparison.csv", "w") as fh:
-        fh.write("N,method,iterations,setup_s,pcg_s,total_s,pcg_per_it_ms\n")
-        for r in res:
-            fh.write(f"{N},{r['name']},{r['it']},{r['t_setup']:.4f},{r['t_pcg']:.4f},"
-                     f"{r['t_setup'] + r['t_pcg']:.4f},{1e3 * r['t_pcg'] / r['it']:.3f}\n")
+    with open("ex8d_comparison.csv", "w", newline="") as fh:
+        w = csv.writer(fh)                                      # csv module, not plain writes: the AS names contain a comma ("p = 4, ell = 8")
+        w.writerow(["N", "method", "iterations", "setup_s", "pcg_s", "total_s", "pcg_per_it_ms"])
+        for r in res:                                           #   and get quoted, otherwise those rows would have one column too many
+            w.writerow([N, r["name"], r["it"], f"{r['t_setup']:.4f}", f"{r['t_pcg']:.4f}",
+                        f"{r['t_setup'] + r['t_pcg']:.4f}", f"{1e3 * r['t_pcg'] / r['it']:.3f}"])
 
     print(f"\n(d) N = {N}, n = {(N + 1) ** 2}")
     print(f"  {'method':<28} {'it':>5} {'setup [s]':>10} {'PCG [s]':>9} {'per it [ms]':>12}")
@@ -216,24 +261,39 @@ def compare(A, f, N, rows, reps):
         print(f"  {r['name']:<28} {r['it']:>5} {r['t_setup']:>10.3f} {r['t_pcg']:>9.3f} "
               f"{1e3 * r['t_pcg'] / r['it']:>12.3f}")
 
-    fig, ax = plt.subplots(figsize=(7, 4.5))
-    for k, r in enumerate(res):
-        ax.semilogy(r["hist"], color=COLORS[k], lw=2, label=f"{r['label']}: {r['it']} it")# relative residual (3) vs k
-    ax.axhline(1e-10, color="0.5", lw=1, ls="--")               # tolerance of (3)
-    ax.set(xlabel=r"iteration $k$", ylabel=r"$\|r^k\|_2 / \|f^h\|_2$",
-           title=rf"(d) convergence on $N = {N}$ ($n = {(N + 1) ** 2}$)")
-    ax.grid(True, color="0.9", lw=0.8)
-    ax.spines[["top", "right"]].set_visible(False)
-    ax.legend(frameon=False, fontsize=8)
-    fig.tight_layout()
-    fig.savefig("ex8d_comparison.pdf")
-    plt.close(fig)
+    np.savez("ex8d_histories.npz", **{r["name"]: r["hist"] for r in res})  # residual histories, for --plots-only
+    plot_convergence(res, N)
+
+
+def histories_for_plot(A, f, N, rows):
+    """
+    residual histories for the (d) plot without timing (iterations are deterministic, reps = 1)
+    uses ex8d_histories.npz if a full run saved it, otherwise recomputes the four runs once
+    """
+    best = min(rows, key=lambda r: r["t_total"])
+    cases = [(best["p"], best["ell"])] + ([(8, 4)] if (best["p"], best["ell"]) != (8, 4) else [])
+    specs = [("CG", "CG", None), (f"SSOR-PCG (omega = {OMEGA})", "SSOR-PCG", "ssor")]
+    specs += [(f"AS-PCG (p = {p}, ell = {ell})", rf"AS-PCG $({p},{ell})$", (p, ell)) for p, ell in cases]
+    saved = dict(np.load("ex8d_histories.npz")) if os.path.exists("ex8d_histories.npz") else {}
+    res = []
+    for name, label, kind in specs:
+        if name in saved:
+            hist = saved[name]
+        elif kind is None:
+            hist = pcg(A, f)[2]
+        elif kind == "ssor":
+            hist = pcg(A, f, ssor_preconditioner(A, OMEGA))[2]
+        else:
+            hist = pcg(A, f, AdditiveSchwarz(A, N, *kind).apply)[2]
+        res.append(dict(name=name, label=label, it=len(hist) - 1, hist=np.asarray(hist)))
+    return res
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--N", type=int, default=512)               # fine mesh, must be divisible by every p in P_LIST
     ap.add_argument("--reps", type=int, default=3)              # timing repetitions
+    ap.add_argument("--plots-only", action="store_true")       # redraw the figures from ex8_table.csv (no timing sweep)
     args = ap.parse_args()
     N = args.N
     os.chdir(Path(__file__).resolve().parent)                   # outputs land in Ex8/, like the pdfs in Ex6/
@@ -241,6 +301,11 @@ if __name__ == "__main__":
         raise ValueError(f"N = {N} must be divisible by all p in {P_LIST}")
 
     A, f, _ = assemble(N)                                       # assembly once, not part of any timing
+    if args.plots_only:
+        rows = load_table()
+        plot_sweep(rows, N)
+        plot_convergence(histories_for_plot(A, f, N, rows), N)
+        raise SystemExit
     print(f"Ex. 8: N = {N}, h = 1/{N}, n = {A.shape[0]}, timing: time.perf_counter, best of {args.reps}")
     rows = sweep(A, f, N, args.reps)
     save_table(rows, N)

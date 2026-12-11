@@ -1,22 +1,17 @@
 # Additive Schwarz Implementation
 
 """
-Task:
-mplement the one-level additive Schwarz preconditioner (4)
-and use it in PCG. Use the subdomain index sets defined above.
+Task (implementation question 7):
+Implement the one-level additive Schwarz preconditioner (4) and use it in PCG,
+with the subdomain index sets defined in the assignment.
 
 In a single setup phase, construct
-• the subdomain index sets;
-• the local matrices Ai;
-• the sparse factorizations for the local solves.
-
-Reuse these setup objects throughout PCG.
-Do not form A−1 i explicitly. For a global residual r,
-let ri be its restriction to Ωi, zi the local correction,
-and z the resulting preconditioned residual. Compute these by restricting,
-solving locally, and accumulating:
-ri = Rir, i = 1, . . . , p,
-Aizi = ri, i = 1, . . . , p, z = p∑︂ i=1 RT i zi.
+  - the subdomain index sets,
+  - the local matrices A_i,
+  - the sparse factorizations for the local solves,
+and reuse these setup objects throughout PCG. Do not form A_i^-1 explicitly.
+For a global residual r: restrict, solve locally and accumulate,
+  r_i = R_i r,   A_i z_i = r_i   (i = 1, ..., p),   z = sum_i R_i^T z_i.
 
 Verify that additive Schwarz-preconditioned CG converges to the same discrete solution
 as the sparse direct solver.
@@ -25,7 +20,7 @@ as the sparse direct solver.
 
 """
 General setup: From Ex. 1, we have that:
-k = i + j*(N+1) for the lexicographic ordering of the grid points, with x running the fastest
+k = i + j*(N+1) for the lexicographic ordering of the grid points, with x running fastest (0-based, the report's k(i,j) in Q2 is this + 1)
 -> grid column of node k is i = k mod (N+1), that is all we need to cut the grid into vertical strips
 
 Run (from the project root): python3 Ex7/ex7.py
@@ -49,7 +44,7 @@ from ex1 import assemble, u_exact
 
 def strip_index_sets(N, p, ell):
     """
-    index sets of overlapping stripts
+    index sets of the overlapping strips
     ownership (columns i = 0...N, m = N/p intervals):
     for strip s = 0, 1, ..., p-1 owns columns s*m, ..., (s+1)*m-1
     last strip s = p-1 additionally owns column N (otherwise column N would have no owner)
@@ -73,11 +68,11 @@ def strip_index_sets(N, p, ell):
     col = np.arange((N+1)**2) % (N+1)                           # column index i of every node k, from k = i + j*(N+1) -> i = k mod (N+1)
     sets = []
 
-    for s in range(p):                                          # itterating through s(trip) 0...p-1 who owns columns s*m ... (s+1)*m -1
+    for s in range(p):                                          # iterate over the strips s = 0, ..., p-1, strip s owns columns s*m ... (s+1)*m - 1
         lo = s * m                                              # by def above first column of strip
-        hi = (s+1)*m -1 if s < p-1 else N                       #hi -> last column that strip owns, with guardraile, that if s =  p-1 (last strip) it also owns N (by def of the algo)
+        hi = (s+1)*m -1 if s < p-1 else N                       # hi -> last column the strip owns, the last strip (s = p-1) also owns column N (ownership rule above)
 
-        lo, hi = max(lo - ell,0), min(hi + ell, N)              # bounds of strip 0..p-1; if ell = 0 -> disjoint sets (block Jacobi); else overlap by having ell columns to the right and left
+        lo, hi = max(lo - ell,0), min(hi + ell, N)              # bounds of strip s; ell = 0 -> disjoint sets (block Jacobi), else ell extra columns to the left and right, clipped at columns 0 and N
 
         sets.append(np.flatnonzero((col >= lo) & (col <= hi)))  # mask is True for all nodes in columns lo..hi (all rows j), flatnonzero returns the indices k where mask is True
                                                                 #   -> sorted global indices of Omega_s, this array IS R_s (R_s r = r[I_s])
@@ -87,11 +82,11 @@ def strip_index_sets(N, p, ell):
 
 class AdditiveSchwarz:
     """
-    general idea: PCG itteration leaves a residual r, the ideal correction would be z = A^-1r, but that would entail a full solve.
+    general idea: every PCG iteration leaves a residual r, the ideal correction would be z = A^-1 r, but that would be a full solve.
     Therefore AS:
-        1. Cut into r overlapping strips
-        2. On each strip solve small poison prblem with r as RHS, treating region outside of strip as zero
-        3. add the stip solutions back together
+        1. cut the grid into p overlapping strips
+        2. on each strip solve a small Poisson problem with r as RHS, treating the region outside the strip as zero
+        3. add the strip solutions back together
     then z is a cheap guess at A^-1 r
 
     M_AS^-1 = sum_i R_i^T A_i^-1 R_i is never built as a matrix, the class only stores what is needed to apply it:
@@ -103,33 +98,33 @@ class AdditiveSchwarz:
 
         A = A.tocsr()                                           # converts matrix into Compressed Sparse Row format -> fast row slicing A[I, :] below
 
-        self.idx = strip_index_sets(N, p, ell)                  # list of p integer arrays, I_i holds the global indicies k of every node in Omega_i,
+        self.idx = strip_index_sets(N, p, ell)                  # list of p integer arrays, I_i holds the global indices k of every node in Omega_i,
                                                                 #   this is R_i: applying R_i to a vector r is just r[I_i]
         self.lu = []
 
         for I in self.idx:
             A_i = A[I, :][:, I].tocsc()                         # A_i = R_i A R_i^T: R_i keeps the rows in I, R_i^T keeps the columns in I
-                                                                #   Sets Ai as part of A in compressed sparse column format, extracts a principal submatrix from sparse matrix A
+                                                                #   i.e. the principal submatrix A[I, I] of A, stored in CSC format
                                                                 #   -> only couplings between nodes inside Omega_i survive, couplings to nodes outside are dropped
                                                                 #   -> same as setting u = 0 outside Omega_i: 5-point Laplacian on the strip with zero Dirichlet on its artificial edges
                                                                 #   -> principal submatrix of SPD A is SPD, so every local solve is well defined
                                                                 #   csc because splu wants csc
 
-            self.lu.append(spla.splu(A_i))                      # self.lu is array  LU decomp of A_i (SuperLU, library routine)
+            self.lu.append(spla.splu(A_i))                      # self.lu: one LU factorization (SuperLU object, library routine) per A_i
                                                                 #   factorized once here, every PCG iteration only does forward/backward substitution
                                                                 #   -> A_i^-1 is never formed (would be dense)
 
-        self.setup_time = time.perf_counter() - t0              #elapsed time (index sets + A_i + factorizations = setup time for Ex. 8)
+        self.setup_time = time.perf_counter() - t0              # elapsed time (index sets + A_i + factorizations = setup time for Ex. 8)
         self.local_sizes = [len(I) for I in self.idx]           # number of unknowns per subdomain, only for reporting (Ex. 8: local problems grow with ell)
                                                                 #   list, not (...): a generator could only be read once
 
-    def apply(self, r):                                         #runes once per PCG itteration
+    def apply(self, r):                                         # runs once per PCG iteration
         """
-        z = sum_i R_i^T A_i^{-1} R_i r -> restric, solve locally, accumalate
+        z = sum_i R_i^T A_i^{-1} R_i r -> restrict, solve locally, accumulate
         """
-        z = np.zeros_like(r)                                    #create zero vector with same shape as r, the local corrections are added into it
+        z = np.zeros_like(r)                                    # zero vector with the same shape as r, the local corrections are added into it
 
-        for I, lu in zip(self.idx, self.lu):                    # itterate idx and lu at the same time (more ellegant that 2x for )
+        for I, lu in zip(self.idx, self.lu):                    # iterate over idx and lu at the same time (cleaner than indexing both lists)
             r_i = r[I]                                          # r_i = R_i r
             z_i = lu.solve(r_i)                                 # A_i z_i = r_i, forward/backward substitution with the stored LU factors
             z[I] += z_i                                         # z += R_i^T z_i, put local correction back at its global positions
@@ -143,13 +138,13 @@ class AdditiveSchwarz:
 
 def pcg(A, b, M = None, tol = 1e-10, maxit = 10_000):
     """
-    M: callabla r -> z (preconditioner solve), None = plain CG
+    M: callable r -> z (preconditioner solve), None = plain CG
     Zero initial guess
 
     r is the unpreconditioned residual b - A x (CG recurrence),
       z is used for search direction,
       so the stopping test is (3),
-      not a precinditioned residual
+      not a preconditioned residual
     """
 
     x = np.zeros_like(b)                                        # zero initial guess u^{h,0} = 0 (required by the task)
@@ -209,8 +204,9 @@ def check_index_sets(N, p, ell):
 
 def symmetry_defect(AS, n, seed=0):
     """
-    CG needs an SPD preconditioner: check v^T M w = w^T M v for random v, w
-    -> relative defect should be at machine precision (~1e-16)
+    PCG needs an SPD preconditioner: check v^T M_AS^-1 w = w^T M_AS^-1 v for random v, w (AS.apply applies M_AS^-1)
+    -> relative defect should be rounding error only (1e-16 ... 1e-13 in the runs)
+    -> this only tests symmetry, positive definiteness follows from the A_i being SPD and every node being covered
     """
     rng = np.random.default_rng(seed)
     v, w = rng.standard_normal(n), rng.standard_normal(n)
@@ -249,7 +245,7 @@ if __name__ == "__main__":
     os.chdir(Path(__file__).resolve().parent)                   # outputs land in Ex7/, next to ex7.py
 
     cases = [(32, 4, 2), (64, 4, 2), (128, 8, 2), (256, 8, 4),  # (N, p, ell), h = 2^-q like in Ex. 2
-             (64, 1, 0)]                                        # sanity check: p = 1 -> M_AS = A^-1 -> must converge in 1 iteration
+             (64, 1, 0)]                                        # sanity check: p = 1 -> M_AS^-1 = A^-1 -> must converge in 1 iteration
     rows = [verify(N, p, ell) for N, p, ell in cases]           # run every case once, then print and save the same numbers
 
     head = f"{'N':>5} {'n':>7} {'p':>3} {'ell':>3} {'delta':>8} {'it':>4} {'setup [s]':>10} {'PCG [s]':>10} " \
