@@ -1,10 +1,9 @@
 """Pen-and-paper Q1: minimalist 3D plots on (0,1)^2 of
   - the exact solution u_ex = sin(xy), with its boundary trace b in red,
   - the source term f = (x^2 + y^2) sin(xy).
-
-Usage:  python Q1_Pen_and_paper_plot/plot_exact_solution.py
-        ->  Q1_Pen_and_paper_plot/exact_solution.pdf, Q1_Pen_and_paper_plot/source_term.pdf
 """
+# AI GENERATED
+
 import os
 import sys
 
