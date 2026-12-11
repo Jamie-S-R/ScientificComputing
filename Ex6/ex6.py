@@ -2,30 +2,24 @@
 
 Solves A^h u^h = f^h with unpreconditioned CG and with SSOR(omega=1.5)-PCG,
 plots ||r^k||_2 / ||f^h||_2 against k and reports n, iterations and CPU time.
-Usage:  python Ex6/ex6.py
-
-Implemented by us: CG/PCG iteration, SSOR preconditioner application.
-Library routines:  sparse mat-vec (scipy.sparse), sparse triangular solves
-(SuperLU via scipy.sparse.linalg.splu, see ssor_preconditioner), dot
-products/norms (numpy).
 """
 import os
 
-# Single-threaded BLAS: multithreaded dot products on mid-size vectors are
-# slower and make the timings erratic.  Must be set before importing numpy.
+# Use a single thread in numpy's linear algebra (no multithreading), so that the timings
+# are stable and comparable between methods. Must be set before importing numpy.
 for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ.setdefault(_var, "1")
 
-import sys  # noqa: E402
-import time  # noqa: E402
+import sys  
+import time 
 
-import numpy as np  # noqa: E402
-import scipy.sparse as sp  # noqa: E402
-import matplotlib.pyplot as plt  # noqa: E402
-from scipy.sparse.linalg import splu  # noqa: E402
+import numpy as np 
+import scipy.sparse as sp  
+import matplotlib.pyplot as plt  
+from scipy.sparse.linalg import splu 
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Ex1"))
-from ex1 import assemble  # noqa: E402
+from ex1 import assemble  
 
 Q_LEVELS = range(4, 9)  # N = 16, ..., 256 (same sizes as the SSOR experiments)
 OMEGA = 1.5
@@ -39,14 +33,13 @@ def ssor_preconditioner(A, omega=OMEGA):
     """Return z = M_SSOR^{-1} r, with A = D - E - F and
     M_SSOR = 1/(omega(2-omega)) (D - omega E) D^{-1} (D - omega F).
 
-    Setup (done once): the lower triangular matrix L = D - omega E.  Since A is
+    Setup: the lower triangular matrix L = D - omega E.  Since A is
     symmetric, D - omega F = L^T.  We hand L to SuperLU with natural ordering
-    and no pivoting: as L is already triangular, no elimination/fill-in occurs
-    (perm_r = perm_c = identity) and lu.solve is just a fast compiled
+    and no pivoting: as L is already triangular, and lu.solve is just a fast compiled
     forward substitution with L; lu.solve(., trans="T") is the backward
     substitution with L^T.  (spsolve_triangular gives the same result but is
     ~6x slower per call.)
-    Application: forward solve, diagonal scaling, backward solve (Q5b).
+    Application: forward solve, diagonal scaling, backward solve.
     """
     d = A.diagonal()
     L = (sp.diags(d) + omega * sp.tril(A, k=-1)).tocsc()  # D - omega E  (-E = tril(A))
@@ -65,7 +58,7 @@ def ssor_preconditioner(A, omega=OMEGA):
 def pcg(A, f, apply_prec=None, tol=TOL, maxit=100_000):
     """(Preconditioned) conjugate gradient with u^0 = 0.
 
-    Stops when ||r^k||_2 / ||f||_2 <= tol, using the true (unpreconditioned)
+    Stops when ||r^k||_2 / ||f||_2 <= tol, using the true
     residual r^k = f - A u^k, updated recursively.  apply_prec=None gives CG.
     Returns u and the history of ||r^k||_2 / ||f||_2, k = 0, 1, ...
     """
@@ -92,6 +85,7 @@ def pcg(A, f, apply_prec=None, tol=TOL, maxit=100_000):
 
 
 def main():
+    # Methods to run: name -> preconditioner. None = CG; "ssor" = PCG with the SSOR preconditioner 
     methods = {"CG": None, "SSOR-PCG": "ssor"}
     results = {m: [] for m in methods}  # (N, n, iterations, time, history)
 
@@ -99,25 +93,20 @@ def main():
         N = 2**q
         A, f, _ = assemble(N)
         for name, prec in methods.items():
-            t0 = time.perf_counter()
-            apply_prec = ssor_preconditioner(A) if prec == "ssor" else None
-            t_setup = time.perf_counter() - t0  # preconditioner setup, not in t_iter
+            apply_prec = ssor_preconditioner(A) if prec == "ssor" else None   # setup, done before the timer starts
             t0 = time.perf_counter()
             u, hist = pcg(A, f, apply_prec)
             t_iter = time.perf_counter() - t0
-            true_res = np.linalg.norm(f - A @ u) / np.linalg.norm(f)  # sanity check
-            results[name].append((N, A.shape[0], len(hist) - 1, t_iter, hist))
-            print(f"{name:>9}  N={N:>4}  n={A.shape[0]:>6}  it={len(hist) - 1:>5}  "
-                  f"time={t_iter:8.3f} s  (setup {t_setup:.3f} s)  true relres={true_res:.2e}")
+            # true_res = np.linalg.norm(f - A @ u) / np.linalg.norm(f)  # to check
+            results[name].append((N, A.shape[0], len(hist) - 1, t_iter, hist))  # (N, n, K, time [s], residual history)
 
     # ---------- Table ----------
     print(f"\n{'n':>7} | {'CG it':>6} {'CG time[s]':>10} | {'PCG it':>6} {'PCG time[s]':>11}")
     for (N, n, itc, tc, _), (_, _, itp, tp, _) in zip(results["CG"], results["SSOR-PCG"]):
         print(f"{n:>7} | {itc:>6} {tc:>10.3f} | {itp:>6} {tp:>11.3f}")
 
-    # ---------- Plots ----------
-    # One figure per method, same size and same axis limits so that they can be
-    # compared side by side (subfigures (a) CG, (b) SSOR-PCG in the report).
+    # AI HELP!
+    # ---------- Plots ---------- 
     k_max = max(len(h) - 1 for res in results.values() for *_, h in res)
     files = {"CG": "cg_convergence.pdf", "SSOR-PCG": "pcg_ssor_convergence.pdf"}
     for name in methods:
@@ -136,7 +125,6 @@ def main():
         out = os.path.join(FIG_DIR, files[name])
         fig.savefig(out)
         plt.close(fig)
-        print(f"Figure saved to {os.path.normpath(out)}")
 
     # ---------- Iterations vs mesh size, and CG/PCG ratio ----------
     Ns = np.array([r[0] for r in results["CG"]])
@@ -156,22 +144,23 @@ def main():
     out = os.path.join(FIG_DIR, "iterations_vs_N.pdf")
     fig.savefig(out)
     plt.close(fig)
-    print(f"Figure saved to {os.path.normpath(out)}")
 
-    fig, ax = plt.subplots(figsize=(4.0, 2.6))
+
+    fig, ax = plt.subplots(figsize=(4.0, 1.3))  # half height
     ax.semilogx(Ns, K_cg / K_pcg, "o-", color="C2")
     for N, ratio in zip(Ns, K_cg / K_pcg):
         ax.annotate(f"{ratio:.1f}", (N, ratio), textcoords="offset points",
-                    xytext=(0, -16), ha="center", fontsize=10)
+                    xytext=(0, -13), ha="center", fontsize=9)
     ax.set_xticks(Ns, [str(N) for N in Ns])
     ax.minorticks_off()
-    ax.set_ylim(0, 1.15 * (K_cg / K_pcg).max())
+    ax.set_ylim(2, 6.5)
+    ax.set_yticks([2, 4, 6])
     ax.set_xlabel(r"$N=1/h$")
     ax.set_ylabel(r"$\dfrac{K_{\mathrm{CG}}}{K_{\mathrm{PCG}}}$", rotation=0, ha="right", va="center")
     out = os.path.join(FIG_DIR, "iteration_ratio.pdf")
     fig.savefig(out)
     plt.close(fig)
-    print(f"Figure saved to {os.path.normpath(out)}")
+
 
     # ---------- CPU time: total and per iteration ----------
     ns = np.array([r[1] for r in results["CG"]])
@@ -189,7 +178,7 @@ def main():
     out = os.path.join(FIG_DIR, "time_vs_n.pdf")
     fig.savefig(out)
     plt.close(fig)
-    print(f"Figure saved to {os.path.normpath(out)}")
+
 
     fig, ax = plt.subplots(figsize=(4.0, 2.6))
     for m in methods:
@@ -202,7 +191,6 @@ def main():
     out = os.path.join(FIG_DIR, "time_per_iteration.pdf")
     fig.savefig(out)
     plt.close(fig)
-    print(f"Figure saved to {os.path.normpath(out)}")
 
 if __name__ == "__main__":
     main()
