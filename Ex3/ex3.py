@@ -1,8 +1,8 @@
 import csv
 import os
 
-# Single-threaded BLAS (as in Ex6): multithreaded dot products/norms on mid-size
-# vectors make the timings slower and erratic. Must be set before importing numpy.
+# Use a single thread in numpy's linear algebra (no multithreading), so that the timings
+# are stable and comparable between methods. Must be set before importing numpy.
 for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ.setdefault(_var, "1")
 
@@ -45,8 +45,11 @@ def ssor(A, f, u0, omega=1.5, tol=1e-10, maxit=20000):
     lower = (D + omega * sp.tril(A, k=-1)).tocsc()  # D + omega*L (forward sweep)
     upper = (D + omega * sp.triu(A, k=1)).tocsc()  # D + omega*U (backward sweep)
 
-    lu_lower = splu(lower, permc_spec="NATURAL", diag_pivot_thresh=0.0)
-    lu_upper = splu(upper, permc_spec="NATURAL", diag_pivot_thresh=0.0)
+    # Prepare fast triangular solves with SuperLU. No real factorization happens: the matrices are
+    # already triangular, and natural ordering + no pivoting keep them as they are.
+    
+    lu_lower = splu(lower, permc_spec="NATURAL", diag_pivot_thresh=0.0)   # for (D - omega E) y = r   (forward)
+    lu_upper = splu(upper, permc_spec="NATURAL", diag_pivot_thresh=0.0)   # for (D - omega F) z = D y (backward)
 
     scale = omega * (2 - omega)  # SSOR scaling factor
 

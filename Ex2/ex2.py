@@ -2,40 +2,36 @@
 Implementation question 2: discretization error of the direct solve.
 
 Solves A^h u^h = f^h with a sparse direct solver for h = 2^-q and plots
-||u^h - u^h_ex||_inf against h.  Usage:  python Ex2/ex2.py
+||u^h - u^h_ex||_inf against h. 
 """
 import os
 import sys
-import time
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.sparse.linalg import spsolve
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Ex1"))
-from ex1 import assemble, u_exact  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Ex1")) # Tell Python where to find ex1.py (folder Ex1, next to this script's folder), so that "from ex1 import ..." works
+from ex1 import assemble, u_exact  
 
 Q_LEVELS = range(2, 10)  # h = 1/4, ..., 1/512
-FIG_DIR = os.path.dirname(os.path.abspath(__file__))
+FIG_DIR = os.path.dirname(os.path.abspath(__file__)) # folder of this script: figures are saved here
 plt.style.use(os.path.join(FIG_DIR, "..", "latex.mplstyle"))  # Computer Modern fonts
 
 
 def main():
     hs, errs = [], []
-    print(f"{'q':>2} {'N':>5} {'n':>8} {'h':>10} {'error_inf':>12} {'order':>6} {'t_solve[s]':>10}")
+    print(f"{'q':>2} {'N':>5} {'n':>8} {'h':>10} {'error_inf':>12}") # Table in terminal
     for q in Q_LEVELS:
         N = 2**q
         h = 1.0 / N
         A, f, (X, Y, _) = assemble(N)
 
-        t0 = time.perf_counter()
         u = spsolve(A, f)  # SuperLU sparse direct solver
-        t_solve = time.perf_counter() - t0
 
         err = np.max(np.abs(u - u_exact(X, Y)))
-        order = np.log2(errs[-1] / err) if errs else np.nan
         hs.append(h)
         errs.append(err)
-        print(f"{q:>2} {N:>5} {A.shape[0]:>8} {h:>10.3e} {err:>12.4e} {order:>6.3f} {t_solve:>10.3f}")
+        print(f"{q:>2} {N:>5} {A.shape[0]:>8} {h:>10.3e} {err:>12.4e}") # Table in terminal
 
     hs, errs = np.array(hs), np.array(errs)
     slope = np.polyfit(np.log(hs), np.log(errs), 1)[0]
@@ -52,7 +48,6 @@ def main():
     ax.legend()
     out = os.path.join(FIG_DIR, "discretization_error.pdf")
     fig.savefig(out)
-    print(f"Figure saved to {os.path.normpath(out)}")
 
 
 if __name__ == "__main__":

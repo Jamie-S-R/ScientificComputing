@@ -21,4 +21,3 @@ legend.frameon       : False
 figure.figsize       : 7.0, 2.8    # width:height = 10:4
 savefig.bbox         : tight
 savefig.pad_inches   : 0.02
-pdf.fonttype         : 42

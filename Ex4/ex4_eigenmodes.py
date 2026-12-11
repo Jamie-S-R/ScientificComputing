@@ -1,19 +1,11 @@
 """Implementation question 4: asymptotic convergence of SSOR explained by eigenmodes.
 
-Reuses the results of Ex3 and Ex4/ex4.py (run Ex3/ex3.py and Ex4/ex4.py first):
-  - reduction factors of the final five iterations and rho (ratio in the last
-    iteration) from Ex4/ex4_results.csv, written by ex4.py;
-  - number of iterations K from Ex3/ex3_results.csv;
-  - the SSOR routine of Ex3/ex3.py, to obtain the final error e^K on one grid.
+Reuses the results of Ex3 and Ex4/ex4.py (run Ex3/ex3.py and Ex4/ex4.py first)
+
 On top of that it computes rho(B_SSOR) = 1 - lambda_min(M_SSOR^{-1} A^h) independently
 from the smallest eigenvalue of A^h v = lambda M_SSOR v, and compares the shape of the
 final error with the corresponding (slowest) eigenmode.
 
-Usage:  python Ex3/ex3.py; python Ex4/ex4.py; python Ex4/ex4_eigenmodes.py
-        -> Ex4/ssor_rho.pdf, Ex4/ssor_modes.pdf, table printed in LaTeX format
-
-Implemented by us: the analysis.  Library routines: assembly (Ex1), SSOR (Ex3),
-direct solve (spsolve), eigenvalues (scipy.sparse.linalg.eigsh).
 """
 import os
 import sys
@@ -26,8 +18,8 @@ from scipy.sparse.linalg import spsolve, eigsh
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "Ex1"))
 sys.path.insert(0, os.path.join(HERE, "..", "Ex3"))
-from ex1 import assemble  # noqa: E402
-from ex3 import ssor  # noqa: E402
+from ex1 import assemble  
+from ex3 import ssor  
 
 plt.style.use(os.path.join(HERE, "..", "latex.mplstyle"))  # Computer Modern fonts
 
@@ -47,49 +39,44 @@ def m_ssor(A, omega=OMEGA):
 def slowest_mode(A, omega=OMEGA):
     """Smallest eigenpair of A v = lambda M v, i.e. of M^{-1} A.
     The eigenvector is the eigenvector of B_SSOR with eigenvalue 1 - lambda = rho."""
-    lam, v = eigsh(A.tocsc(), k=1, M=m_ssor(A, omega), sigma=0.0, which="LM")
+    lam, v = eigsh(A.tocsc(), k=1, M=m_ssor(A, omega), sigma=0.0, which="LM") #k=1 (only one eigenpair); sigma=0 + which="LM" (shift-invert) -> the eigenvalue closest to 0, i.e. lambda_min
     return lam[0], v[:, 0]
 
 
 def main():
-    hist_all = np.genfromtxt(EX3_CSV, delimiter=",", names=True)   # from Ex3
-    fac = np.genfromtxt(EX4_CSV, delimiter=",", names=True)        # from ex4.py
-    ratio_cols = ["ratio_Km4", "ratio_Km3", "ratio_Km2", "ratio_Km1", "ratio_K"]
+    hist_all = np.genfromtxt(EX3_CSV, delimiter=",", names=True)   # residual histories of all grids (from Ex3)
+    fac = np.genfromtxt(EX4_CSV, delimiter=",", names=True)        # last five reduction factors per grid (from ex4.py)
     rows = []
-    for rec in fac:
+    for rec in fac:                                                # one grid (one row of the CSV) at a time
         N = int(rec["N"])
-        K = int(hist_all[hist_all["N"] == N]["k"].max())
-        ratios = np.array([rec[c] for c in ratio_cols])   # ||r^k|| / ||r^{k-1}||, last five
-        rho = rec["rho_last"]                              # ratio in the last iteration
+        K = int(hist_all[hist_all["N"] == N]["k"].max())           # iterations to converge = last k stored for this N
+        rho = rec["rho_last"]                                      # rho estimated by the ratio in the last iteration
         A, f, _ = assemble(N)
-        lam_min, v = slowest_mode(A)
-        rows.append(dict(N=N, h=1.0 / N, K=K, ratios=ratios, rho=rho, rho_eig=1 - lam_min))
-        if N == N_MODE:
-            u_h = spsolve(A.tocsc(), f)             # discrete solution, for the error
-            u, _ = ssor(A, f, np.zeros_like(f), OMEGA, maxit=60000)   # Ex3 routine
-            e = (u_h - u).reshape(N + 1, N + 1)     # error after K iterations
-            mode = v.reshape(N + 1, N + 1)
-        print(f"N={N:4d}  K={K:6d}  rho={rho:.6f}  1-lambda_min={1 - lam_min:.6f}")
+        lam_min, v = slowest_mode(A)                               # lambda_min(M^{-1} A) and its eigenvector (slowest mode)
+        rows.append(dict(N=N, h=1.0 / N, K=K, rho=rho, rho_eig=1 - lam_min))  # rho_eig = 1 - lambda_min
+        if N == N_MODE:                                            # only on one grid (N = 32): data for the 3D figure
+            u_h = spsolve(A.tocsc(), f)                            # exact discrete solution (direct solver)
+            u, _ = ssor(A, f, np.zeros_like(f), OMEGA, maxit=60000)   # SSOR solution after K iterations (Ex3 routine)
+            e = (u_h - u).reshape(N + 1, N + 1)                    # final error e^K, reshaped to the (N+1)x(N+1) grid
+            mode = v.reshape(N + 1, N + 1)                         # slowest eigenmode on the same grid
 
-    # ---------- LaTeX table ----------
-    print("\n% N & ratios (last five, the last one = rho) & 1-lambda_min & K")
+    # ---------- Table: N, K and rho from the eigenvalues ----------
+    print(f"{'N':>5} {'K':>7} {'1-lambda_min':>14}")
     for r in rows:
-        print(f"{r['N']} & " + " & ".join(f"{q:.6f}" for q in r["ratios"])
-              + f" & {r['rho_eig']:.6f} & {r['K']} \\\\")
+        print(f"{r['N']:>5} {r['K']:>7} {r['rho_eig']:>14.6f}")
 
-    # ---------- Figure 1: 1 - rho versus h ----------
+    # ---------- Figure 1: 1 - rho versus h (measured vs. eigenvalues) ----------
     h = np.array([r["h"] for r in rows])
-    one_m_rho = np.array([1 - r["rho"] for r in rows])
-    one_m_eig = np.array([1 - r["rho_eig"] for r in rows])
+    one_m_rho = np.array([1 - r["rho"] for r in rows])            # from the residual ratios
+    one_m_eig = np.array([1 - r["rho_eig"] for r in rows])        # = lambda_min, from the eigenvalues
     plot_rho(h, one_m_rho, one_m_eig)
 
     # ---------- Figure 2: final error versus slowest eigenmode ----------
     plot_modes_3d(e, mode)
-    e = e / e[np.unravel_index(np.abs(e).argmax(), e.shape)]
-    mode = mode / mode[np.unravel_index(np.abs(mode).argmax(), mode.shape)]
-    print(f"max |e/max - mode/max| on N={N_MODE}: {np.abs(e - mode).max():.2e}")
+    
 
 
+# AI help to make it pretty
 def plot_rho(h, one_m_rho, one_m_eig, fname="ssor_rho.pdf"):
     """1 - rho versus h on log-log axes, measured and from the eigenvalues."""
     fig, ax = plt.subplots(figsize=(4.0, 2.7))
@@ -109,9 +96,8 @@ def plot_rho(h, one_m_rho, one_m_eig, fname="ssor_rho.pdf"):
     out = os.path.join(HERE, fname)
     fig.savefig(out)
     plt.close(fig)
-    print(f"Figure saved to {os.path.normpath(out)}")
 
-
+# AI generated to do the visual with the values obtained
 def plot_modes_3d(e, mode, fname="ssor_modes.pdf"):
     """Single 3D plot: slowest eigenmode as a shaded surface and the normalised
     final error as a red wireframe on top of it (both scaled to max = 1)."""
@@ -174,7 +160,6 @@ def plot_modes_3d(e, mode, fname="ssor_modes.pdf"):
     out = os.path.join(HERE, fname)
     fig.savefig(out, bbox_inches=fig.bbox_inches, dpi=300)  # keep the manual crop
     plt.close(fig)
-    print(f"Figure saved to {os.path.normpath(out)}")
 
 if __name__ == "__main__":
     main()
